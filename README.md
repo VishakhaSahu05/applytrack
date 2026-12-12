@@ -251,16 +251,22 @@ Run these from the repository root.
 
 ## Testing
 
-| Suite                                            | Tools                                      | Count | What it checks                                                                                                                                                                                                                                                                                                                                                                |
-| ------------------------------------------------ | ------------------------------------------ | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| API integration (`server/tests`)                 | Vitest, Supertest, in-memory MongoDB       | 33    | Register, login, logout and session (including tampered and orphaned tokens); create, read, update and delete; validation errors per field; mass-assignment rejection; malformed JSON; user isolation (404 for other users' data); search with regex characters; filters, sorting and pagination; status history; statistics aggregation; database state after each operation |
-| Client unit/component (`client/src/**/*.test.*`) | Vitest, React Testing Library, jsdom       | 29    | Form validation and payload mapping; server field errors shown on inputs; login flow, wrong password and offline errors; date and time-zone helpers; `useApiQuery` race and abort behaviour; post-login redirect                                                                                                                                                              |
-| End-to-end (`e2e/`)                              | Playwright + Chrome, real API and database | 5     | Full journey (register → empty state → validation → create → change status → edit → search → delete); dashboard counts match the filtered list; protected route redirect and return; wrong password; unknown id → not-found page                                                                                                                                              |
+| Suite                                            | Tools                                      | Count | What it checks                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------------------------------------ | ------------------------------------------ | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API integration (`server/tests`)                 | Vitest, Supertest, in-memory MongoDB       | 50    | Register, login, logout and session (including tampered and orphaned tokens); create, read, update and delete; validation errors per field; mass-assignment rejection; malformed JSON; user isolation (404 for other users' data); search with regex characters; filters, sorting and pagination; status history; statistics aggregation and its edge cases; `TRUST_PROXY` parsing; database state after each operation |
+| Client unit/component (`client/src/**/*.test.*`) | Vitest, React Testing Library, jsdom       | 29    | Form validation and payload mapping; server field errors shown on inputs; login flow, wrong password and offline errors; date and time-zone helpers; `useApiQuery` race and abort behaviour; post-login redirect                                                                                                                                                                                                        |
+| End-to-end (`e2e/`)                              | Playwright + Chrome, real API and database | 5     | Full journey (register → empty state → validation → create → change status → edit → search → delete); dashboard counts match the filtered list; protected route redirect and return; wrong password; unknown id → not-found page                                                                                                                                                                                        |
 
-To check that the tests actually catch bugs, two regressions were introduced on purpose: removing the user filter from a query, and removing regex escaping. The suite failed on both, and passed again once the code was restored.
+To check that the tests actually catch bugs, three regressions were introduced on purpose:
+
+- removing the user filter from a query,
+- removing regex escaping,
+- dropping `offer` from the statuses that count as a response.
+
+The suite failed on each one, and passed again once the code was restored.
 
 ```bash
-npm test            # 62 unit + API tests
+npm test            # 79 unit + API tests
 npm run test:e2e    # 5 browser tests
 ```
 
@@ -288,6 +294,7 @@ npm run test:e2e    # 5 browser tests
 ## Known limitations
 
 - **No email verification, password reset or account management** (profile edit, account deletion).
+- **Logging out clears the cookie but doesn't revoke the token.** A copied JWT stays valid until it expires (`SESSION_TTL_DAYS`). Revoking tokens would need a server-side denylist or session store. (Code0 flagged this, see activity 1.)
 - **The rate limiter keeps its counts in memory**, per process. Running several instances would need a shared store such as Redis.
 - **Search uses a case-insensitive regex**, which can't use an index. That's fine for one user's data, but a large dataset would need a text index or Atlas Search. Pagination uses offset (`skip`) rather than cursors, for the same reason.
 - **The server decides "overdue" by the UTC calendar day**, while the client uses the local day. Near midnight the two can disagree by one day.
@@ -299,18 +306,71 @@ npm run test:e2e    # 5 browser tests
 
 ## AI development experience: Code0
 
-> **TODO (author):** Replace this section with your own experience of using the
-> [Code0 VS Code extension](https://marketplace.visualstudio.com/items?itemName=frigga.code0).
-> Describe 3–5 real activities. For each one, say what you asked Code0, how it helped,
-> what you checked yourself, and the final outcome.
+I used the [Code0 VS Code extension](https://marketplace.visualstudio.com/items?itemName=frigga.code0) (agent: Code-Zero, model: Claude Sonnet) for four activities. The activities build on each other: understanding the code led to a bug fix, then a refactor, then better tests. Commits that came out of Code0's work carry a `Co-authored-by: Code-Zero` trailer.
 
-| #   | Activity | How Code0 helped | What I verified independently | Outcome |
-| --- | -------- | ---------------- | ----------------------------- | ------- |
-| 1   | _TODO_   | _TODO_           | _TODO_                        | _TODO_  |
-| 2   | _TODO_   | _TODO_           | _TODO_                        | _TODO_  |
-| 3   | _TODO_   | _TODO_           | _TODO_                        | _TODO_  |
+| #   | Activity                                    | Type                         | Commit    |
+| --- | ------------------------------------------- | ---------------------------- | --------- |
+| 1   | Explain the authentication flow             | Application understanding    | –         |
+| 2   | Fix the rate limiter behind a reverse proxy | Debugging, API configuration | `66d81bf` |
+| 3   | Extract a reusable `ErrorAlert` component   | Refactoring                  | `fb276b1` |
+| 4   | Edge-case tests for the dashboard stats API | Testing                      | `5eb654d` |
 
-**Overall reflection:** _TODO: where AI assistance sped things up, where its suggestions needed correcting, and how tests and manual checks were used to validate them._
+### 1. Understanding the authentication flow
+
+- **Asked:** "Explain how login and authentication work in this project, from the login form to the `requireAuth` middleware."
+- **How Code0 helped:** It searched the repository and read 15 files across the client and server. Then it explained the flow end to end, with file and line references. It also flagged three risks unprompted:
+  - Express's `trust proxy` is never set, so behind a proxy every visitor would share one rate-limit bucket.
+  - Logging out only clears the cookie, so a copied JWT stays valid until it expires.
+  - CSRF protection relies on `SameSite=Lax`.
+- **Verified independently:** I compared the explanation with `server/src/middleware/auth.js` and `server/src/controllers/auth.controller.js`. I confirmed `trust proxy` is not set anywhere in `server/src`, and ran the server tests (33 passing).
+- **Outcome:** A clear understanding of the session design. The first risk was a real bug and became activity 2. The second is now listed under [Known limitations](#known-limitations). The third was already documented.
+
+![Code0 explaining the auth flow and flagging risks](docs/screenshots/code0-1-explain-auth.png)
+
+### 2. Fixing the rate limiter behind a reverse proxy
+
+- **Asked:** Add an optional `TRUST_PROXY` setting that is validated in `config/env.js`, applied in `app.js`, documented and tested.
+- **How Code0 helped:** Code0 wrote a plan first (context, approach, risks, verification) and waited for approval before changing any code. The plan included a security decision I hadn't asked for. It rejects `TRUST_PROXY=true`, because that trusts any `X-Forwarded-For` header and would let a client spoof its IP to get past the limiter. It also validates addresses with Node's built-in `net.isIP`, so no new dependency was needed. After approval it built the change in three tasks: config and wiring, 10 new tests, and documentation.
+- **Verified independently:** I read the plan before approving and reviewed the diff. Lint and Prettier passed, and the server suite went from 33 to 43 tests, all passing. CI passed on GitHub. Code0 commits each task separately with messages like `code0: task 6ce477d4`, so I combined those three commits into one descriptive commit before pushing.
+- **Outcome:** `TRUST_PROXY` accepts a proxy count or a list of IP addresses and subnets. Without it, behaviour is unchanged.
+
+![Code0's plan waiting for approval](docs/screenshots/code0-2-trust-proxy-plan.png)
+
+### 3. Extracting a reusable `ErrorAlert` component
+
+- **Asked:** The "error + Retry" alert was copied into the Dashboard, Applications, Application detail and Edit pages. Extract it into one reusable component.
+- **How Code0 helped:** It found all four copies and created `components/ErrorAlert.jsx`. It replaced each 15-line block with a single line and removed the `Alert` imports that were no longer used. It kept the import in `DashboardPage`, which still uses `Alert` for the overdue warning.
+- **Verified independently:** I reviewed the diff (8 lines added and 59 removed across the pages). Then I ran lint, Prettier, the 29 client tests and a production build, and all passed.
+- **Outcome:** One place to change how load errors look and behave.
+
+![Code0's summary of the refactor](docs/screenshots/code0-3-error-alert-refactor.png)
+
+### 4. Edge-case tests for `GET /api/applications/stats`
+
+- **Asked:** Write more tests for the stats endpoint, for example when every application is on the wishlist, or every one is closed.
+- **How Code0 helped:** It added 7 tests:
+  - wishlist only, where the response rate must be 0 and not `NaN`
+  - closed applications only
+  - an offer counting as both a response and an active application
+  - the edges of the 7-day follow-up window
+  - the 5-item caps and their sort order
+  - other users' data being excluded
+
+  Code0 also pointed out that its tests passed on the first run, so it had not seen them fail on a bug.
+
+- **Verified independently:** Following that hint, I did a mutation check. I removed `'offer'` from `RESPONDED_STATUSES` in `server/src/constants.js`. The test "counts an offer as a response that is still active" then failed (the response rate came out as 0% instead of 50%). After I restored the line, all 50 tests passed.
+- **Outcome:** The dashboard's numbers are now covered at their boundaries, by tests that are known to catch a regression.
+
+![Code0's summary of the new tests](docs/screenshots/code0-4-stats-tests.png)
+
+### Reflection
+
+- **Where it helped most:** reading the codebase and explaining it with exact file references. While explaining, it found a real production issue that no test covered.
+- **Keeping control:** the plan-then-approve workflow, together with "asks first" mode, meant nothing changed without my review. The plan also brought up a security trade-off (`trust proxy = true`) before any code was written.
+- **What needed attention:**
+  - Code0's per-task commits have generic messages, so I combined and reworded them.
+  - It commits whatever is in the working tree, including an unrelated `.gitignore` edit I had made. `git status` should be checked before letting it build.
+- **Tests:** passing tests don't prove the tests are useful. Breaking the code on purpose, as in activity 4, is a cheap way to check that they actually catch bugs.
 
 ## Possible next steps
 
