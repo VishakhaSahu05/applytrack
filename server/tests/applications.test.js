@@ -268,6 +268,146 @@ describe('GET /api/applications/stats', () => {
     expect(res.body.upcomingFollowUps.map((a) => a.status)).toEqual(['interviewing', 'wishlist']);
     expect(res.body.recent).toHaveLength(5);
   });
+
+  it('counts wishlist-only applications as active but not submitted', async () => {
+    const today = startOfUtcDay();
+    const iso = (days) => addDays(today, days).toISOString();
+
+    await createApp({ status: 'wishlist', followUpAt: iso(-2) }); // overdue
+    await createApp({ status: 'wishlist', followUpAt: iso(3) });
+    await createApp({ status: 'wishlist' }); // no follow-up date
+
+    const res = await agent.get('/api/applications/stats').expect(200);
+
+    expect(res.body).toMatchObject({
+      total: 3,
+      submitted: 0,
+      responseRate: 0, // nothing submitted: guarded, not NaN
+      active: 3,
+      overdueFollowUps: 1,
+    });
+    expect(res.body.byStatus).toEqual({
+      wishlist: 3,
+      applied: 0,
+      interviewing: 0,
+      offer: 0,
+      rejected: 0,
+      withdrawn: 0,
+    });
+    expect(res.body.upcomingFollowUps.map((a) => a.followUpAt)).toEqual([iso(3)]);
+  });
+
+  it('counts closed applications as submitted but not active or due for follow-up', async () => {
+    const today = startOfUtcDay();
+    const iso = (days) => addDays(today, days).toISOString();
+
+    await createApp({ status: 'rejected', followUpAt: iso(-3) });
+    await createApp({ status: 'rejected', followUpAt: iso(2) }); // inside the 7-day window
+    await createApp({ status: 'withdrawn', followUpAt: iso(-1) });
+
+    const res = await agent.get('/api/applications/stats').expect(200);
+
+    expect(res.body).toMatchObject({
+      total: 3,
+      submitted: 3,
+      responseRate: 67, // 2 rejections out of 3 submitted; withdrawn is not a response
+      active: 0,
+      overdueFollowUps: 0,
+    });
+    expect(res.body.byStatus).toMatchObject({ rejected: 2, withdrawn: 1 });
+    expect(res.body.upcomingFollowUps).toEqual([]);
+    expect(res.body.recent.map((a) => a.status).sort()).toEqual([
+      'rejected',
+      'rejected',
+      'withdrawn',
+    ]);
+  });
+
+  it('counts an offer as a response that is still active', async () => {
+    const today = startOfUtcDay();
+    const iso = (days) => addDays(today, days).toISOString();
+
+    await createApp({ status: 'offer', followUpAt: iso(-1) }); // overdue
+    await createApp({ status: 'applied' });
+
+    const res = await agent.get('/api/applications/stats').expect(200);
+
+    expect(res.body).toMatchObject({
+      total: 2,
+      submitted: 2,
+      responseRate: 50, // the offer, out of 2 submitted
+      active: 2,
+      overdueFollowUps: 1,
+    });
+  });
+
+  it('treats follow-ups from today through the end of day 7 as upcoming', async () => {
+    const today = startOfUtcDay();
+    const iso = (days) => addDays(today, days).toISOString();
+    const endOfDay7 = new Date(addDays(today, 8).getTime() - 1).toISOString();
+
+    await createApp({ status: 'applied', followUpAt: iso(8) });
+    await createApp({ status: 'applied', followUpAt: endOfDay7 });
+    await createApp({ status: 'applied', followUpAt: iso(7) });
+    await createApp({ status: 'applied', followUpAt: iso(0) }); // due today: upcoming, not overdue
+
+    const res = await agent.get('/api/applications/stats').expect(200);
+
+    expect(res.body.upcomingFollowUps.map((a) => a.followUpAt)).toEqual([
+      iso(0),
+      iso(7),
+      endOfDay7,
+    ]);
+    expect(res.body.overdueFollowUps).toBe(0);
+  });
+
+  it('returns only the five soonest upcoming follow-ups, in date order', async () => {
+    const today = startOfUtcDay();
+    const iso = (days) => addDays(today, days).toISOString();
+
+    for (const days of [6, 2, 0, 5, 3, 1]) {
+      await createApp({ status: 'applied', followUpAt: iso(days) });
+    }
+
+    const res = await agent.get('/api/applications/stats').expect(200);
+
+    expect(res.body.upcomingFollowUps.map((a) => a.followUpAt)).toEqual([0, 1, 2, 3, 5].map(iso));
+  });
+
+  it('lists the five most recently updated applications, newest first', async () => {
+    const { body } = await createApp({ company: 'Edited' });
+    for (const company of ['B', 'C', 'D', 'E', 'F']) await createApp({ company });
+    await agent
+      .patch(`/api/applications/${body.application.id}`)
+      .send({ notes: 'Sent a follow-up email' })
+      .expect(200);
+
+    const res = await agent.get('/api/applications/stats').expect(200);
+    const companies = res.body.recent.map((a) => a.company);
+    const updatedAt = res.body.recent.map((a) => a.updatedAt);
+
+    expect(companies).toHaveLength(5); // 6 applications, capped at 5
+    expect(companies).toContain('Edited'); // created first, but updated last
+    expect(updatedAt).toEqual([...updatedAt].sort().reverse());
+  });
+
+  it("leaves other users' follow-ups and recent applications out", async () => {
+    const today = startOfUtcDay();
+    const iso = (days) => addDays(today, days).toISOString();
+    const other = await createLoggedInAgent();
+    for (const days of [-1, 1]) {
+      await other.agent
+        .post('/api/applications')
+        .send(validApplication({ status: 'applied', followUpAt: iso(days) }))
+        .expect(201);
+    }
+
+    const res = await agent.get('/api/applications/stats').expect(200);
+
+    expect(res.body.overdueFollowUps).toBe(0);
+    expect(res.body.upcomingFollowUps).toEqual([]);
+    expect(res.body.recent).toEqual([]);
+  });
 });
 
 describe('general API behaviour', () => {
