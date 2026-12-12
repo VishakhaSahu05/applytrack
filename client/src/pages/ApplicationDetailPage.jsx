@@ -1,8 +1,8 @@
 import { useCallback, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { applicationsApi } from '../api/applications.js';
-import { Alert } from '../components/Alert.jsx';
 import { ConfirmDialog } from '../components/ConfirmDialog.jsx';
+import { ErrorAlert } from '../components/ErrorAlert.jsx';
 import { Spinner } from '../components/Spinner.jsx';
 import { StatusBadge } from '../components/StatusBadge.jsx';
 import { StatusSelect } from '../components/StatusSelect.jsx';
@@ -26,18 +26,7 @@ export function ApplicationDetailPage() {
     return <NotFoundPage message="This application does not exist or was deleted." />;
   }
   if (error) {
-    return (
-      <Alert
-        title="Could not load the application"
-        action={
-          <button type="button" className="button button--secondary button--small" onClick={reload}>
-            Retry
-          </button>
-        }
-      >
-        {error.message}
-      </Alert>
-    );
+    return <ErrorAlert title="Could not load the application" error={error} onRetry={reload} />;
   }
   if (!application || (isLoading && application.id !== id))
     return <Spinner label="Loading application…" />;

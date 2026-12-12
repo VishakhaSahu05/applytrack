@@ -1,8 +1,8 @@
 import { useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { applicationsApi } from '../api/applications.js';
-import { Alert } from '../components/Alert.jsx';
 import { ApplicationForm } from '../components/ApplicationForm.jsx';
+import { ErrorAlert } from '../components/ErrorAlert.jsx';
 import { Spinner } from '../components/Spinner.jsx';
 import { useApiQuery } from '../hooks/useApiQuery.js';
 import { useToast } from '../hooks/useToast.js';
@@ -20,18 +20,7 @@ export function EditApplicationPage() {
     return <NotFoundPage message="This application does not exist or was deleted." />;
   }
   if (error) {
-    return (
-      <Alert
-        title="Could not load the application"
-        action={
-          <button type="button" className="button button--secondary button--small" onClick={reload}>
-            Retry
-          </button>
-        }
-      >
-        {error.message}
-      </Alert>
-    );
+    return <ErrorAlert title="Could not load the application" error={error} onRetry={reload} />;
   }
   if (!application || isLoading) return <Spinner label="Loading application…" />;
 

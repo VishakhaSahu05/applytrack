@@ -2,6 +2,7 @@ import { Link } from 'react-router';
 import { applicationsApi } from '../api/applications.js';
 import { Alert } from '../components/Alert.jsx';
 import { EmptyState } from '../components/EmptyState.jsx';
+import { ErrorAlert } from '../components/ErrorAlert.jsx';
 import { PipelineBar } from '../components/PipelineBar.jsx';
 import { Spinner } from '../components/Spinner.jsx';
 import { StatTile } from '../components/StatTile.jsx';
@@ -28,22 +29,7 @@ export function DashboardPage() {
         </div>
       </div>
 
-      {error && (
-        <Alert
-          title="Could not load your dashboard"
-          action={
-            <button
-              type="button"
-              className="button button--secondary button--small"
-              onClick={reload}
-            >
-              Retry
-            </button>
-          }
-        >
-          {error.message}
-        </Alert>
-      )}
+      {error && <ErrorAlert title="Could not load your dashboard" error={error} onRetry={reload} />}
 
       {!stats && isLoading && <Spinner label="Loading your dashboard…" />}
 

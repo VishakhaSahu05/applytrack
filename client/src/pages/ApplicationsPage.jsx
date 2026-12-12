@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { applicationsApi } from '../api/applications.js';
-import { Alert } from '../components/Alert.jsx';
 import { ConfirmDialog } from '../components/ConfirmDialog.jsx';
 import { EmptyState } from '../components/EmptyState.jsx';
+import { ErrorAlert } from '../components/ErrorAlert.jsx';
 import { Pagination } from '../components/Pagination.jsx';
 import { Spinner } from '../components/Spinner.jsx';
 import { StatusSelect } from '../components/StatusSelect.jsx';
@@ -156,22 +156,7 @@ export function ApplicationsPage() {
         </select>
       </div>
 
-      {error && (
-        <Alert
-          title="Could not load applications"
-          action={
-            <button
-              type="button"
-              className="button button--secondary button--small"
-              onClick={reload}
-            >
-              Retry
-            </button>
-          }
-        >
-          {error.message}
-        </Alert>
-      )}
+      {error && <ErrorAlert title="Could not load applications" error={error} onRetry={reload} />}
 
       {!data && isLoading && <Spinner label="Loading applications…" />}
 
