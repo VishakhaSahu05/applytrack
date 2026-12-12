@@ -1,0 +1,30 @@
+{
+  "name": "applytrack",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ApplyTrack - a MERN job application tracker",
+  "workspaces": [
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n api,web -c blue,magenta \"npm run dev -w server\" \"npm run dev -w client\"",
+    "dev:demo": "concurrently -k -n api,web -c blue,magenta \"npm run dev:memory -w server\" \"npm run dev -w client\"",
+    "build": "npm run build -w client",
+    "start": "npm run start -w server",
+    "seed": "npm run seed -w server",
+    "test": "npm run test -w server && npm run test -w client",
+    "test:e2e": "playwright test",
+    "lint": "npm run lint -w server && npm run lint -w client",
+    "format": "prettier --write .",
+    "screenshots": "playwright test --config playwright.screenshots.config.js"
+  },
+  "engines": {
+    "node": ">=22.9"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "concurrently": "^10.1.0",
+    "prettier": "^3.10.2"
+  }
+}
