@@ -213,14 +213,15 @@ Log in with **`demo@applytrack.dev` / `Password123`**. Data is reset every time 
 
 ### Environment variables (`server/.env`)
 
-| Variable           | Required | Default                 | Description                                                  |
-| ------------------ | -------- | ----------------------- | ------------------------------------------------------------ |
-| `MONGODB_URI`      | yes      | –                       | MongoDB connection string                                    |
-| `JWT_SECRET`       | yes      | –                       | At least 32 characters; signs session tokens                 |
-| `PORT`             | no       | `5050`                  | API port (5000 is avoided because macOS AirPlay uses it)     |
-| `SESSION_TTL_DAYS` | no       | `7`                     | Session and cookie lifetime                                  |
-| `CLIENT_ORIGIN`    | no       | `http://localhost:5173` | Allowed CORS origin when the client is served separately     |
-| `NODE_ENV`         | no       | `development`           | `production` enables Secure cookies and serves `client/dist` |
+| Variable           | Required | Default                 | Description                                                                                   |
+| ------------------ | -------- | ----------------------- | --------------------------------------------------------------------------------------------- |
+| `MONGODB_URI`      | yes      | –                       | MongoDB connection string                                                                     |
+| `JWT_SECRET`       | yes      | –                       | At least 32 characters; signs session tokens                                                  |
+| `PORT`             | no       | `5050`                  | API port (5000 is avoided because macOS AirPlay uses it)                                      |
+| `SESSION_TTL_DAYS` | no       | `7`                     | Session and cookie lifetime                                                                   |
+| `CLIENT_ORIGIN`    | no       | `http://localhost:5173` | Allowed CORS origin when the client is served separately                                      |
+| `TRUST_PROXY`      | no       | off                     | Set behind a reverse proxy so rate limiting sees client IPs: proxy count (`1`) or IPs/subnets |
+| `NODE_ENV`         | no       | `development`           | `production` enables Secure cookies and serves `client/dist`                                  |
 
 The server validates these at startup and exits with a clear message if any are missing or invalid.
 

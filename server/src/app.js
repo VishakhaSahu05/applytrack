@@ -21,6 +21,9 @@ export function createApp() {
   const app = express();
 
   app.disable('x-powered-by');
+  // Behind a reverse proxy, req.ip (which the rate limiter keys on) is the
+  // proxy's address unless Express knows which proxies to trust.
+  app.set('trust proxy', config.trustProxy);
   app.use(helmet());
   // In development the Vite proxy makes requests same-origin; CORS covers
   // setups where the client is served from a different origin.

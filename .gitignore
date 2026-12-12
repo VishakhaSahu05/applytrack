@@ -10,3 +10,6 @@ test-results/
 playwright-report/
 .vscode/*
 !.vscode/extensions.json
+
+# Code0 extension working files
+.code0/
